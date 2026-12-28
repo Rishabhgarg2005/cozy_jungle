@@ -27,7 +27,8 @@ def generate_atmosphere(song_title, artist, album):
 
     Generate a jungle environment based on
     the selected mood.
-
+    Don't generate the content that mentioned couples 
+    in any type of mood.
     Return JSON with:
     mood,
     weather,
