@@ -1,7 +1,0 @@
-
-openai
-elevenlabs
-python-dotenv
-fastapi
-uvicorn
-pydantic
