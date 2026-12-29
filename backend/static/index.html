@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cozy Jungle Radio</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0d1712;
+      color: #f4efe6;
+      display: flex;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    main { width: 100%; max-width: 440px; }
+    h1 { margin: 0 0 6px; font-size: 1.6rem; color: #f6b36b; }
+    p.sub { margin: 0 0 20px; font-size: 0.95rem; color: #b9c7bc; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    button {
+      padding: 14px 12px;
+      border: 1px solid #2e4538;
+      border-radius: 12px;
+      background: #17271f;
+      color: #f4efe6;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    button:active { transform: scale(0.98); }
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      border-radius: 12px;
+      background: #13211a;
+      border: 1px solid #263a2f;
+      margin-bottom: 18px;
+    }
+    input {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #355041;
+      background: #0c1510;
+      color: #f4efe6;
+      font-size: 0.95rem;
+    }
+    .status {
+      padding: 14px;
+      border-radius: 12px;
+      background: #13211a;
+      border: 1px solid #263a2f;
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+    .error { color: #ff9c8a; margin-top: 8px; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Cozy Jungle Radio</h1>
+    <p class="sub">Placeholder controller — Aryan will replace this UI.</p>
+
+    <div class="grid">
+      <button type="button" data-mood="happy">Happy</button>
+      <button type="button" data-mood="sad">Sad</button>
+      <button type="button" data-mood="romantic">Romantic</button>
+      <button type="button" data-mood="calm">Calm</button>
+    </div>
+
+    <form id="song-form">
+      <input id="song-title" type="text" maxlength="200" required placeholder="Song title" />
+      <input id="artist" type="text" maxlength="200" placeholder="Artist (optional)" />
+      <input id="album" type="text" maxlength="200" placeholder="Album (optional)" />
+      <button id="submit-btn" type="submit">Send Song Metadata</button>
+    </form>
+
+    <section class="status">
+      <div><strong>Current mood:</strong> <span id="mood-label">loading...</span></div>
+      <div><strong>Atmosphere:</strong> <span id="meta-label">-</span></div>
+      <div><strong>Narrator:</strong> <span id="narr-label">-</span></div>
+      <div class="error" id="error-label" role="alert"></div>
+    </section>
+  </main>
+
+  <script>
+    const moodLabel = document.getElementById("mood-label");
+    const metaLabel = document.getElementById("meta-label");
+    const narrLabel = document.getElementById("narr-label");
+    const errorLabel = document.getElementById("error-label");
+    const actionButtons = Array.from(document.querySelectorAll("button"));
+
+    function setBusy(busy) {
+      actionButtons.forEach((btn) => { btn.disabled = busy; });
+    }
+
+    function renderState(state) {
+      moodLabel.textContent = state.mood;
+      metaLabel.textContent = state.weather + " / " + state.lighting + " / v" + state.version;
+      narrLabel.textContent = state.narration_text;
+      errorLabel.textContent = "";
+    }
+
+    function formatError(data, status) {
+      if (data && Array.isArray(data.errors) && data.errors.length > 0) {
+        return data.errors[0].message || data.detail || "Validation failed";
+      }
+      return (data && data.detail) || "Request failed (" + status + ")";
+    }
+
+    async function requestJson(url, options) {
+      const response = await fetch(url, options);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(formatError(data, response.status));
+      }
+      return data;
+    }
+
+    async function loadState() {
+      try {
+        renderState(await requestJson("/state"));
+      } catch (err) {
+        errorLabel.textContent = err.message;
+      }
+    }
+
+    document.querySelectorAll("button[data-mood]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        setBusy(true);
+        try {
+          const data = await requestJson("/select-mood", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mood: btn.dataset.mood }),
+          });
+          renderState(data);
+        } catch (err) {
+          errorLabel.textContent = err.message;
+        } finally {
+          setBusy(false);
+        }
+      });
+    });
+
+    document.getElementById("song-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const title = document.getElementById("song-title").value.trim();
+      if (!title) {
+        errorLabel.textContent = "Please enter a song title.";
+        return;
+      }
+      setBusy(true);
+      try {
+        const data = await requestJson("/select", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            song_title: title,
+            artist: document.getElementById("artist").value.trim(),
+            album: document.getElementById("album").value.trim(),
+            mood_hint: null,
+          }),
+        });
+        renderState(data);
+      } catch (err) {
+        errorLabel.textContent = err.message;
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    loadState();
+  </script>
+</body>
+</html>
