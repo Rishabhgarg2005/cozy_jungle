@@ -25,16 +25,12 @@ def _utc_now_iso() -> str:
 
 
 def _build_atmosphere_updates(atmosphere: dict[str, Any]) -> dict[str, Any]:
-    """Build and verify the full atmosphere update map before mutating state."""
+   
     return {key: atmosphere[key] for key in _ATMOSPHERE_KEYS}
 
 
 class StateManager:
-    """In-memory state protected by a lock for safe concurrent FastAPI access.
-
-    Note: State resets whenever the server restarts (including Render free-tier
-    sleeps/redeploys). Unreal maintains a local fallback.
-    """
+   
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -54,13 +50,13 @@ class StateManager:
             return dict(self._state)
 
     def next_selection_seq(self) -> int:
-        """Reserve a monotonic sequence number before starting an async AI lookup."""
+       
         with self._lock:
             self._selection_seq += 1
             return self._selection_seq
 
     def apply_atmosphere(self, atmosphere: dict[str, Any]) -> dict[str, Any]:
-        """Immediately apply an atmosphere (e.g., /select-mood), superseding older lookups."""
+       
         updates = _build_atmosphere_updates(atmosphere)
         with self._lock:
             self._selection_seq += 1
@@ -73,7 +69,7 @@ class StateManager:
     def apply_atmosphere_if_latest(
         self, atmosphere: dict[str, Any], seq: int
     ) -> tuple[dict[str, Any], bool]:
-        """Apply an atmosphere only if no newer selection has already been committed."""
+       
         updates = _build_atmosphere_updates(atmosphere)
         with self._lock:
             if seq < self._last_applied_seq:
@@ -85,7 +81,7 @@ class StateManager:
             return dict(self._state), True
 
     def update_audio_level(self, rms: float, beat: bool) -> None:
-        """Update live audio reactivity values without bumping atmosphere version."""
+       
         with self._lock:
             self._state["audio_rms"] = float(rms)
             self._state["audio_beat"] = bool(beat)
