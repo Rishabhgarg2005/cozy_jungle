@@ -50,7 +50,7 @@ def _has_control_chars(text: str) -> bool:
 
 
 def _reject_bool_and_non_finite(value: object, field_name: str) -> float:
-    # In Python bool is a subclass of int, so explicitly exclude booleans.
+   
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{field_name} must be a number between 0.0 and 1.0")
     numeric = float(value)
@@ -84,8 +84,7 @@ class SelectRequest(BaseModel):
     def _clean_song_title(cls, value: object) -> object:
         if not isinstance(value, str):
             return value
-        # Strip outer whitespace (handles accidental trailing newlines from mobile pastes)
-        # before rejecting embedded control characters.
+       
         stripped = value.strip()
         if _has_control_chars(stripped):
             raise ValueError("song_title must not contain control characters")
