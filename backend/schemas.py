@@ -45,12 +45,13 @@ _verify_enum_alignment(SoundscapeLiteral, ALLOWED_SOUNDSCAPES, "SoundscapeLitera
 _verify_enum_alignment(NarrationLiteral, ALLOWED_NARRATIONS, "NarrationLiteral")
 
 
-def _has_control_chars(text: str) -> bool:
+def has_control_chars(text: str) -> bool:
+    """Return True if text contains C0 control characters or DEL."""
     return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
 
 
 def _reject_bool_and_non_finite(value: object, field_name: str) -> float:
-   
+    # In Python bool is a subclass of int, so explicitly exclude booleans.
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{field_name} must be a number between 0.0 and 1.0")
     numeric = float(value)
@@ -84,9 +85,8 @@ class SelectRequest(BaseModel):
     def _clean_song_title(cls, value: object) -> object:
         if not isinstance(value, str):
             return value
-       
         stripped = value.strip()
-        if _has_control_chars(stripped):
+        if has_control_chars(stripped):
             raise ValueError("song_title must not contain control characters")
         return stripped
 
@@ -98,7 +98,7 @@ class SelectRequest(BaseModel):
         if not isinstance(value, str):
             return value
         stripped = value.strip()
-        if _has_control_chars(stripped):
+        if has_control_chars(stripped):
             raise ValueError(f"{info.field_name} must not contain control characters")
         return stripped
 
@@ -110,7 +110,7 @@ class SelectRequest(BaseModel):
         if not isinstance(value, str):
             return value
         stripped = value.strip()
-        if _has_control_chars(stripped):
+        if has_control_chars(stripped):
             raise ValueError("mood_hint must not contain control characters")
         return stripped if stripped else None
 
@@ -168,7 +168,7 @@ class AtmosphereOutput(BaseModel):
         if not isinstance(value, str):
             raise ValueError("narration_text must be a string")
         stripped = value.strip()
-        if _has_control_chars(stripped):
+        if has_control_chars(stripped):
             raise ValueError("narration_text must not contain control characters")
         return stripped
 
@@ -187,6 +187,8 @@ class StateResponse(BaseModel):
     soundscape: SoundscapeLiteral
     narration: NarrationLiteral
     narration_text: str = Field(..., min_length=1, max_length=200)
+    song_title: str = Field(default="", max_length=200)
+    audio_url: str = Field(default="", max_length=500)
     audio_rms: float = Field(..., ge=0.0, le=1.0)
     audio_beat: bool
     updated_at: str
