@@ -15,3 +15,7 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+
+# Uploaded demo/test tracks
+backend/static/uploads/*
+!backend/static/uploads/.gitkeep
