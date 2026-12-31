@@ -281,7 +281,7 @@ def run_http_tests(base_url: str) -> None:
         base_url,
         "POST",
         "/select",
-        {"song_title": "Mr. Blue Sky", "artist": "Demo", "album": "Demo", "mood_hint": None},
+        {"song_title": "Quiet Forest Breeze", "artist": "Demo", "album": "Demo", "mood_hint": None},
     )
     assert status == 200 and blue_sky["mood"] == "calm"
     prev_version = blue_sky["version"]
