@@ -43,7 +43,7 @@ _KEYWORD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "romantic",
         re.compile(
-            r"(?<![a-z])(romantic|romance|love|lover|lovers|beloved|heart|"-m 
+            r"(?<![a-z])(romantic|romance|love|lover|lovers|beloved|heart|"
             r"kiss|darling|valentine|crush|tender|sweetheart|rose|"
             r"roses|moonlit|forever|slow\s+dance)(?![a-z])"
         ),
