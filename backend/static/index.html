@@ -18,6 +18,7 @@
     }
     main { width: 100%; max-width: 440px; }
     h1 { margin: 0 0 6px; font-size: 1.6rem; color: #f6b36b; }
+    h3 { margin: 0 0 4px; font-size: 1.05rem; color: #f6b36b; }
     p.sub { margin: 0 0 20px; font-size: 0.95rem; color: #b9c7bc; }
     .grid {
       display: grid;
@@ -37,7 +38,7 @@
     }
     button:disabled { opacity: 0.6; cursor: wait; }
     button:active { transform: scale(0.98); }
-    form {
+    form, .upload-card, .status {
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -47,23 +48,19 @@
       border: 1px solid #263a2f;
       margin-bottom: 18px;
     }
-    input {
+    .status { gap: 6px; font-size: 0.95rem; line-height: 1.5; }
+    input[type="text"], input[type="file"] {
       padding: 10px 12px;
       border-radius: 8px;
       border: 1px solid #355041;
       background: #0c1510;
       color: #f4efe6;
       font-size: 0.95rem;
+      width: 100%;
     }
-    .status {
-      padding: 14px;
-      border-radius: 12px;
-      background: #13211a;
-      border: 1px solid #263a2f;
-      font-size: 0.95rem;
-      line-height: 1.5;
-    }
-    .error { color: #ff9c8a; margin-top: 8px; font-size: 0.9rem; }
+    audio { width: 100%; margin-top: 6px; }
+    .upload-status { font-size: 0.9rem; color: #b9c7bc; min-height: 1.2em; }
+    .error { color: #ff9c8a; font-size: 0.9rem; }
   </style>
 </head>
 <body>
@@ -85,8 +82,18 @@
       <button id="submit-btn" type="submit">Send Song Metadata</button>
     </form>
 
+    <section class="upload-card">
+      <h3>Upload a generated track</h3>
+      <input type="file" id="audioFile" accept=".mp3,.wav,audio/mpeg,audio/wav" />
+      <input type="text" id="uploadTitle" placeholder="Song title / prompt (optional)" maxlength="200" />
+      <button type="button" id="uploadBtn">Upload &amp; Play</button>
+      <div class="upload-status" id="uploadStatus" role="status"></div>
+      <audio id="audioPlayer" controls preload="none" hidden></audio>
+    </section>
+
     <section class="status">
       <div><strong>Current mood:</strong> <span id="mood-label">loading...</span></div>
+      <div><strong>Song:</strong> <span id="song-label">-</span></div>
       <div><strong>Atmosphere:</strong> <span id="meta-label">-</span></div>
       <div><strong>Narrator:</strong> <span id="narr-label">-</span></div>
       <div class="error" id="error-label" role="alert"></div>
@@ -94,11 +101,17 @@
   </main>
 
   <script>
+    const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
     const moodLabel = document.getElementById("mood-label");
+    const songLabel = document.getElementById("song-label");
     const metaLabel = document.getElementById("meta-label");
     const narrLabel = document.getElementById("narr-label");
     const errorLabel = document.getElementById("error-label");
+    const uploadBtn = document.getElementById("uploadBtn");
+    const uploadStatus = document.getElementById("uploadStatus");
+    const audioPlayer = document.getElementById("audioPlayer");
     const actionButtons = Array.from(document.querySelectorAll("button"));
+    let currentAudioUrl = "";
 
     function setBusy(busy) {
       actionButtons.forEach((btn) => { btn.disabled = busy; });
@@ -106,9 +119,24 @@
 
     function renderState(state) {
       moodLabel.textContent = state.mood;
+      songLabel.textContent = state.song_title || "-";
       metaLabel.textContent = state.weather + " / " + state.lighting + " / v" + state.version;
       narrLabel.textContent = state.narration_text;
       errorLabel.textContent = "";
+
+      const nextUrl = state.audio_url || "";
+      if (nextUrl !== currentAudioUrl) {
+        currentAudioUrl = nextUrl;
+        if (nextUrl) {
+          audioPlayer.src = nextUrl;
+          audioPlayer.hidden = false;
+        } else {
+          audioPlayer.pause();
+          audioPlayer.removeAttribute("src");
+          audioPlayer.load();
+          audioPlayer.hidden = true;
+        }
+      }
     }
 
     function formatError(data, status) {
@@ -145,6 +173,7 @@
             body: JSON.stringify({ mood: btn.dataset.mood }),
           });
           renderState(data);
+          uploadStatus.textContent = "";
         } catch (err) {
           errorLabel.textContent = err.message;
         } finally {
@@ -173,8 +202,50 @@
           }),
         });
         renderState(data);
+        uploadStatus.textContent = "";
       } catch (err) {
         errorLabel.textContent = err.message;
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    uploadBtn.addEventListener("click", async () => {
+      const fileInput = document.getElementById("audioFile");
+      const titleInput = document.getElementById("uploadTitle");
+      if (!fileInput.files.length) {
+        uploadStatus.textContent = "Choose an .mp3 or .wav file first.";
+        return;
+      }
+      const selectedFile = fileInput.files[0];
+      const lowerName = selectedFile.name.toLowerCase();
+      if (!lowerName.endsWith(".mp3") && !lowerName.endsWith(".wav")) {
+        uploadStatus.textContent = "Only .mp3 and .wav files are allowed.";
+        return;
+      }
+      if (selectedFile.size === 0) {
+        uploadStatus.textContent = "Selected file is empty.";
+        return;
+      }
+      if (selectedFile.size > MAX_UPLOAD_BYTES) {
+        uploadStatus.textContent = "File too large (max 15 MB).";
+        return;
+      }
+
+      setBusy(true);
+      uploadStatus.textContent = "Analyzing vibe & changing the sky...";
+      const form = new FormData();
+      form.append("file", selectedFile);
+      form.append("song_title", titleInput.value.trim());
+
+      try {
+        const data = await requestJson("/upload-song", { method: "POST", body: form });
+        renderState(data);
+        uploadStatus.textContent =
+          "Ready: " + (data.song_title || "Untitled") + " (" + data.mood + ")";
+        fileInput.value = "";
+      } catch (err) {
+        uploadStatus.textContent = "Upload failed: " + err.message;
       } finally {
         setBusy(false);
       }

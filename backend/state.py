@@ -18,15 +18,24 @@ _ATMOSPHERE_KEYS = (
     "narration",
     "narration_text",
 )
+_UPLOAD_MARKER = "/static/uploads/"
 
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _build_atmosphere_updates(atmosphere: dict[str, Any]) -> dict[str, Any]:
-    """Build and verify the full atmosphere update map before mutating state."""
-    return {key: atmosphere[key] for key in _ATMOSPHERE_KEYS}
+def _build_atmosphere_updates(
+    atmosphere: dict[str, Any],
+    *,
+    song_title: str,
+    audio_url: str,
+) -> dict[str, Any]:
+    """Build and verify the full update map before mutating state."""
+    updates = {key: atmosphere[key] for key in _ATMOSPHERE_KEYS}
+    updates["song_title"] = song_title
+    updates["audio_url"] = audio_url
+    return updates
 
 
 class StateManager:
@@ -44,6 +53,8 @@ class StateManager:
         self._state: dict[str, Any] = {
             "version": 1,
             **initial,
+            "song_title": "",
+            "audio_url": "",
             "audio_rms": 0.0,
             "audio_beat": False,
             "updated_at": _utc_now_iso(),
@@ -53,15 +64,32 @@ class StateManager:
         with self._lock:
             return dict(self._state)
 
+    def get_active_upload_filename(self) -> str | None:
+        """Return the filename of the currently active uploaded track, if any."""
+        with self._lock:
+            url = self._state.get("audio_url", "")
+        if not isinstance(url, str) or _UPLOAD_MARKER not in url:
+            return None
+        name = url.rsplit(_UPLOAD_MARKER, 1)[-1].split("?", 1)[0]
+        return name or None
+
     def next_selection_seq(self) -> int:
         """Reserve a monotonic sequence number before starting an async AI lookup."""
         with self._lock:
             self._selection_seq += 1
             return self._selection_seq
 
-    def apply_atmosphere(self, atmosphere: dict[str, Any]) -> dict[str, Any]:
+    def apply_atmosphere(
+        self,
+        atmosphere: dict[str, Any],
+        *,
+        song_title: str = "",
+        audio_url: str = "",
+    ) -> dict[str, Any]:
         """Immediately apply an atmosphere (e.g., /select-mood), superseding older lookups."""
-        updates = _build_atmosphere_updates(atmosphere)
+        updates = _build_atmosphere_updates(
+            atmosphere, song_title=song_title, audio_url=audio_url
+        )
         with self._lock:
             self._selection_seq += 1
             self._last_applied_seq = self._selection_seq
@@ -71,10 +99,17 @@ class StateManager:
             return dict(self._state)
 
     def apply_atmosphere_if_latest(
-        self, atmosphere: dict[str, Any], seq: int
+        self,
+        atmosphere: dict[str, Any],
+        seq: int,
+        *,
+        song_title: str = "",
+        audio_url: str = "",
     ) -> tuple[dict[str, Any], bool]:
         """Apply an atmosphere only if no newer selection has already been committed."""
-        updates = _build_atmosphere_updates(atmosphere)
+        updates = _build_atmosphere_updates(
+            atmosphere, song_title=song_title, audio_url=audio_url
+        )
         with self._lock:
             if seq < self._last_applied_seq:
                 return dict(self._state), False
