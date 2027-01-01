@@ -1,5 +1,3 @@
-"""LLM atmosphere generation and deterministic fallback selection."""
-
 import json
 import re
 from typing import Any
@@ -13,7 +11,7 @@ from schemas import AtmosphereOutput
 
 
 class AtmosphereError(Exception):
-    """Controlled error raised when the atmosphere model fails or returns invalid data."""
+    pass
 
 
 AtmosphereGenerationError = AtmosphereError
@@ -73,7 +71,6 @@ def get_fallback_atmosphere(
     album: str,
     mood_hint: str | None,
 ) -> dict[str, Any]:
-    """Select a known-good preset when the LLM is unavailable."""
     if isinstance(mood_hint, str):
         normalized_hint = mood_hint.strip().lower()
         if normalized_hint in ALLOWED_MOODS:
@@ -93,22 +90,29 @@ def get_atmosphere(
     album: str,
     mood_hint: str | None,
 ) -> dict[str, Any]:
-    """Generate and validate the structured atmosphere response using the configured LLM."""
+    # 1. Explicit mood hint wins immediately
+    if isinstance(mood_hint, str):
+        normalized_hint = mood_hint.strip().lower()
+        if normalized_hint in ALLOWED_MOODS:
+            return get_preset(normalized_hint)
+
+    # 2. Clear keyword match wins immediately (fast + deterministic)
+    haystack = f"{song_title or ''} {artist or ''} {album or ''}".lower()
+    for mood, pattern in _KEYWORD_PATTERNS:
+        if pattern.search(haystack):
+            return get_preset(mood)
+
+    # 3. No keyword match: use LLM if configured
     if not settings.llm_api_key:
         raise AtmosphereError("LLM_API_KEY is not configured")
 
-    normalized_hint = (
-        mood_hint.strip().lower()
-        if isinstance(mood_hint, str) and mood_hint.strip().lower() in ALLOWED_MOODS
-        else None
-    )
     prompt = f"""
     You are the AI environment director for Cozy Jungle Radio.
     Analyze the song metadata and treat the mood hint as a suggestion, not a certainty.
     Song: {song_title}
     Artist: {artist}
     Album: {album}
-    Mood hint: {normalized_hint or "none"}
+    Mood hint: {mood_hint or "none"}
 
     Return one JSON object with exactly these keys and values:
     - mood: happy, sad, romantic, or calm
@@ -172,5 +176,4 @@ def get_atmosphere(
 
 
 def generate_atmosphere(song_title: str, artist: str, album: str) -> dict[str, Any]:
-    """Compatibility wrapper for callers that do not provide a mood hint."""
     return get_atmosphere(song_title, artist, album, None)
