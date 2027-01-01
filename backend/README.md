@@ -4,10 +4,10 @@ FastAPI bridge connecting the QR phone controller, the AI Atmosphere Director pl
 
 ## Important Operational Notes
 
-- **Fallback vs. Live AI:** `atmosphere.py` currently runs a **deterministic fallback** (`mood_hint` check -> keyword matching -> `calm` preset). No live LLM call is wired yet; `get_atmosphere()` is the plug-in point for Rishabh. Even once an LLM is wired in, direction is metadata-based (song title, artist, album, optional mood hint), not raw audio analysis.
+- **Fallback vs. Live AI:** `atmosphere.py` calls the configured LLM and validates its response; if unavailable or invalid, the caller uses a deterministic fallback (`mood_hint` check -> keyword matching -> `calm` preset). Direction is metadata-based (song title, artist, album, optional mood hint), not raw audio analysis.
 - **In-memory state & ephemeral uploads:** Current mood, `version`, `song_title`, `audio_url`, `updated_at`, and audio reactivity live in memory. Uploaded files live in `static/uploads/` on local disk. On Render's free tier, instances sleep or restart, resetting state and clearing uploaded files[cite: 9]. Unreal should keep local fallback presets[cite: 9].
 - **Concurrency & version semantics:** `POST /select`, `POST /select-mood`, and `POST /upload-song` increment `version` and update `updated_at` while preserving live `audio_rms` / `audio_beat`. A monotonic sequence number prevents slower older lookups from overwriting newer selections. `POST /audio-level` updates `audio_rms` and `audio_beat` in place without incrementing `version`.
-- **Cached ElevenLabs files:** Place the eight generated files (`sfx_happy.mp3`, `sfx_sad.mp3`, `sfx_romantic.mp3`, `sfx_calm.mp3`, `narr_happy.mp3`, `narr_sad.mp3`, `narr_romantic.mp3`, `narr_calm.mp3`) inside `static/audio/`[cite: 7].
+- **Cached ElevenLabs files:** Generate the eight files in `static/audio/` by running `python generate_assets.py` from `backend/`. The generator uses the exact preset narration text, creates 15-second looping soundscapes, and keeps existing files unless `--overwrite` is supplied. Set `ELEVENLABS_VOICE_ID` to override the default Rachel voice.
 
 ## Endpoints
 
@@ -78,8 +78,9 @@ Serves allowed audio files strictly from their respective directories with `X-Co
 | `MAX_UPLOAD_STORAGE_MB` | `100` | Rolling total size cap for `static/uploads/` |
 | `TRUST_PROXY_HEADERS` | `false` | Set `true` behind Render for `X-Forwarded-For` / `X-Forwarded-Proto` |
 | `PUBLIC_BASE_URL` | `""` | Leave blank locally; set to `https://<service>.onrender.com` on Render |
-| `LLM_API_KEY` / `LLM_MODEL` | `""` | Future AI plug-in configuration (never logged) |
-| `ELEVENLABS_API_KEY` | `""` | Reserved ElevenLabs key (never logged) |
+| `LLM_API_KEY` / `LLM_MODEL` | `""` | LLM configuration for atmosphere generation (never logged) |
+| `ELEVENLABS_API_KEY` | `""` | ElevenLabs key for generating narrator and soundscape assets (never logged) |
+| `ELEVENLABS_VOICE_ID` | Rachel voice | Optional ElevenLabs narrator voice override |
 
 ## Run Locally (Windows CMD)
 

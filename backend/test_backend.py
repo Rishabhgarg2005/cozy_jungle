@@ -426,14 +426,57 @@ def run_http_tests(base_url: str) -> None:
 
 
 def run_unit_tests() -> None:
-    """In-process checks for fallback, stale writes, magic bytes, URL builder, and pruning."""
+    """In-process checks for fallback, audio writes, stale writes, URLs, and pruning."""
     import main
+    import generate_assets
     from presets import get_preset
     from state import StateManager
+    from tts import _save_audio
+    from unittest.mock import patch
 
     print("Running in-process unit checks...")
 
-    # 1. StateManager stale-write protection + song_title/audio_url clearing
+    # 1. Generated audio is saved completely and failed generation preserves prior output.
+    with tempfile.TemporaryDirectory() as tmp:
+        audio_path = Path(tmp) / "narr_calm.mp3"
+        assert _save_audio((b"ID3", b"\x03\x00"), audio_path) == audio_path
+        assert audio_path.read_bytes() == b"ID3\x03\x00"
+        try:
+            _save_audio((), audio_path)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("Empty audio generation should fail")
+        assert audio_path.read_bytes() == b"ID3\x03\x00"
+        assert list(Path(tmp).iterdir()) == [audio_path]
+    print("[PASS] Audio generation atomic write & empty-output handling")
+
+    # 2. Asset generator creates the expected filenames and uses preset narration.
+    with tempfile.TemporaryDirectory() as tmp:
+        generated: dict[str, str] = {}
+
+        def save_stub(content: str, filename: Path) -> Path:
+            filename.write_bytes(b"audio")
+            generated[filename.name] = content
+            return filename
+
+        with (
+            patch.object(generate_assets, "AUDIO_DIR", Path(tmp)),
+            patch.object(generate_assets, "generate_voice", side_effect=save_stub),
+            patch.object(generate_assets, "generate_sound", side_effect=save_stub),
+        ):
+            generate_assets.main()
+        expected = {
+            f"{kind}_{mood}.mp3"
+            for kind in ("narr", "sfx")
+            for mood in ("happy", "sad", "romantic", "calm")
+        }
+        assert set(generated) == expected
+        for mood in ("happy", "sad", "romantic", "calm"):
+            assert generated[f"narr_{mood}.mp3"] == get_preset(mood)["narration_text"]
+    print("[PASS] Eight-asset generation mapping & preset narration")
+
+    # 3. StateManager stale-write protection + song_title/audio_url clearing
     mgr = StateManager()
     seq1 = mgr.next_selection_seq()
     mgr.apply_atmosphere(get_preset("happy"), song_title="Happy Track", audio_url="")
@@ -449,7 +492,7 @@ def run_unit_tests() -> None:
     assert mgr.get_active_upload_filename() == "new.mp3"
     print("[PASS] StateManager stale-write & active upload tracking")
 
-    # 2. Magic byte validator
+    # 4. Magic byte validator
     assert main._is_valid_audio_magic(DUMMY_MP3_BYTES, ".mp3") is True
     assert main._is_valid_audio_magic(b"\xff\xfb\x90\x00", ".mp3") is True
     assert main._is_valid_audio_magic(DUMMY_WAV_BYTES, ".wav") is True
@@ -458,7 +501,7 @@ def run_unit_tests() -> None:
     assert main._is_valid_audio_magic(b"RIFF1234AVI ", ".wav") is False
     print("[PASS] Audio magic-byte validation")
 
-    # 3. _resolve_atmosphere force_calm_on_error vs keyword fallback
+    # 5. _resolve_atmosphere force_calm_on_error vs keyword fallback
     orig_get_atm = main.get_atmosphere
     orig_settings = main.settings
     executor = ThreadPoolExecutor(max_workers=2)
@@ -490,7 +533,7 @@ def run_unit_tests() -> None:
         executor.shutdown(wait=False, cancel_futures=True)
     print("[PASS] _resolve_atmosphere (error, timeout, force_calm_on_error)")
 
-    # 4. _build_upload_url respects PUBLIC_BASE_URL and X-Forwarded-Proto
+    # 6. _build_upload_url respects PUBLIC_BASE_URL and X-Forwarded-Proto
     fake_req = SimpleNamespace(
         url=SimpleNamespace(scheme="http"),
         headers={"x-forwarded-proto": "https"},
@@ -503,7 +546,7 @@ def run_unit_tests() -> None:
     main.settings = orig_settings
     print("[PASS] _build_upload_url (PUBLIC_BASE_URL & proxy HTTPS)")
 
-    # 5. _prune_uploads keeps active/kept files and .gitkeep while enforcing count cap
+    # 7. _prune_uploads keeps active/kept files and .gitkeep while enforcing count cap
     orig_uploads_dir = main.UPLOADS_DIR
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
